@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Launch Sweep — Token Launch Radar</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="scope" aria-hidden="true"><i></i></div>
+    <div class="brand-text">
+      <h1>LAUNCH&nbsp;SWEEP</h1>
+      <p>token launch radar &mdash; pre-token protocols, ranked by implied launch value</p>
+    </div>
+  </div>
+  <dl class="meta" id="meta"><!-- filled by app.js from window.RADAR --></dl>
+</header>
+
+<nav class="tabs" aria-label="Views">
+  <button type="button" data-view="board" class="tab is-on">Radar board</button>
+  <button type="button" data-view="live" class="tab">Already trading &mdash; the anchors</button>
+</nav>
+
+<section class="model-note">
+  <h2>How this radar values a launch</h2>
+  <p>
+    Every protocol on the board has <strong>no token yet</strong>. Its implied value is derived from the
+    snapshot&rsquo;s own figures, never from a name list:
+    <code>impliedValue(p) = tvl &times; categoryMultiple(category) &times; momentumFactor(change_7d) &times; maturityFactor(age)</code>.
+    <code>categoryMultiple</code> is the <em>median market-cap / TVL ratio of the tokenized protocols in the same
+    category, in this same snapshot</em> &mdash; the &ldquo;Already trading&rdquo; view shows those anchors, and each
+    detail view names the multiple it used, the sample behind it, and the p25&ndash;p75 band the value could
+    plausibly land in. <code>momentumFactor</code> follows the protocol&rsquo;s own 7-day TVL change;
+    <code>maturityFactor</code> follows how long it has run without a token. Open any row for the full
+    breakdown and its farm plan (<code>farmPlan</code>), with a cost and a duration on every step.
+  </p>
+</section>
+
+<main id="app" aria-busy="true"><!-- views render here --></main>
+
+<footer class="foot">
+  <span>Launch Sweep reads only the sealed snapshot beside this page. No network, no live prices.</span>
+</footer>
+
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
