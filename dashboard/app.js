@@ -201,7 +201,7 @@
       rank: function (r) { return r.rank; }, value: function (r) { return r.implied_value_usd; },
       tvl: function (r) { return r.tvl_usd; }, chg: function (r) { return r.change_7d === null ? -1e9 : r.change_7d; },
       age: function (r) { return r.age_days === null || r.age_days === undefined ? -1 : r.age_days; },
-      mult: function (r) { return multipleOf(r) || 0; }
+      mult: function (r) { return multipleOf(r) || 0; }, odds: function (r) { return r.launch_odds || 0; }
     }[state.sort];
     out.sort(function (a, b) { return (key(a) - key(b)) * state.dir || a.rank - b.rank; });
     return out;
@@ -213,9 +213,19 @@
     var dir = state.sort === keyName ? (state.dir === 1 ? ' \u25B2' : ' \u25BC') : '';
     return '<th class="sortable ' + (cls || '') + '" data-sort="' + keyName + '">' + label + '<span class="dir">' + dir + '</span></th>';
   }
+  function evidenceStrip() {
+    var v = DATA.odds_validation, a = DATA.accounting;
+    if (!v || !a) return '';
+    return '<div class="card evidence"><b>' + a.protocols + ' protocols accounted for:</b> ' +
+      a.ranked + ' ranked pre-token &middot; ' + a.with_token + ' already with a token &middot; ' +
+      a.set_aside + ' set aside (wrapped, versioned or exchange products). ' +
+      '<b>Launch odds held-out tested:</b> 5-fold AUC ' + v.auc.toFixed(3) + ', Brier ' + v.brier.toFixed(3) +
+      ' vs base-rate ' + v.brier_base.toFixed(3) + ' — every protocol predicted by a model that never saw it. ' +
+      'Board ranks by <b>expected value = value if launched &times; launch odds</b>.</div>';
+  }
   function renderBoard() {
     var rows = visibleRows();
-    var html = '<div class="toolbar">' +
+    var html = evidenceStrip() + '<div class="toolbar">' +
       '<label>Search <input type="search" id="f-q" value="' + esc(state.q) + '" placeholder="protocol or slug"></label>' +
       '<label>Category <select id="f-cat"><option value="all">All categories</option>' +
       categories().map(function (c) { return '<option' + (state.category === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></label>' +
@@ -231,7 +241,7 @@
     else {
       html += '<table><thead><tr>' + th('Rank', 'rank') + '<th>Protocol</th><th>Category</th><th>Chains</th>' +
         th('TVL', 'tvl', 'num') + th('7d', 'chg', 'num') + th('Age', 'age', 'num') + th('Mult', 'mult', 'num') +
-        th('Implied value', 'value', 'num') + '<th>Confidence</th></tr></thead><tbody>';
+        th('Launch odds', 'odds', 'num') + th('Expected value', 'value', 'num') + '<th>Confidence</th></tr></thead><tbody>';
       rows.forEach(function (r) {
         var band = bandOf(r);
         html += '<tr class="row' + (r.rank <= 3 ? ' top' : '') + '" data-slug="' + esc(r.slug) + '">' +
@@ -243,6 +253,7 @@
           '<td class="num ' + (r.change_7d > 0 ? 'pos' : r.change_7d < 0 ? 'neg' : '') + '">' + fmtPct(r.change_7d) + '</td>' +
           '<td class="num">' + fmtAge(r.age_days) + '</td>' +
           '<td class="num">' + fmtMult(multipleOf(r)) + '</td>' +
+          '<td class="num">' + (r.launch_odds ? Math.round(r.launch_odds * 100) + '%' : 'n/a') + '</td>' +
           '<td class="num"><span class="value">' + fmtUsd(r.implied_value_usd) + '</span>' +
           (band ? '<span class="band">' + fmtUsd(band.low) + ' - ' + fmtUsd(band.high) + '</span>' : '') + '</td>' +
           '<td><span class="conf ' + confidenceOf(r) + '">' + confidenceOf(r) + '</span></td></tr>';
@@ -355,7 +366,8 @@
       multSrc +
       '</span></span><span>' + fmtFull(Math.round(r.tvl_usd * (mult || 0))) + '</span></div>' +
       '<div class="line"><span><span class="op">&times;</span> momentum factor ' + g.toFixed(3) + '<span class="src">from its own 7-day TVL change of ' + fmtPct(r.change_7d) + '</span></span><span>' + fmtFull(Math.round(r.tvl_usd * (mult || 0) * g)) + '</span></div>' +
-      '<div class="line"><span><span class="op">&times;</span> maturity factor ' + mt.toFixed(3) + '<span class="src">from ' + fmtAge(r.age_days) + ' running without a token</span></span><span class="total">' + fmtFull(r.implied_value_usd) + '</span></div>' +
+      '<div class="line"><span><span class="op">&times;</span> maturity factor ' + mt.toFixed(3) + '<span class="src">from ' + fmtAge(r.age_days) + ' running without a token</span></span><span>' + fmtFull(r.value_if_launched_usd || r.implied_value_usd) + '</span></div>' +
+      '<div class="line"><span><span class="op">&times;</span> launch odds ' + (r.launch_odds ? Math.round(r.launch_odds * 100) + '%' : 'n/a') + '<span class="src">fitted from the snapshot\'s own token record; held-out AUC ' + (DATA.odds_validation ? DATA.odds_validation.auc.toFixed(3) : 'n/a') + '</span></span><span class="total">' + fmtFull(r.implied_value_usd) + ' expected</span></div>' +
       '</div></section></div>' +
       '<div class="grid"><section class="card"><h3>Farm plan — ' + steps.length + ' steps</h3><ol class="steps">' +
       steps.map(function (s) {

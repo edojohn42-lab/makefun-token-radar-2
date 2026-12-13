@@ -177,3 +177,7 @@ tr.top .value { color: var(--sweep); }
 /* shot mode: freeze the sweep so captures are stable */
 .shot .scope i { animation: none; }
 @media (prefers-reduced-motion: reduce) { .scope i { animation: none; } }
+
+/* Evidence strip: the 758 accounting and the held-out odds record, above the board. */
+.evidence { margin: 0 0 14px; line-height: 1.55; color: var(--muted); }
+.evidence b { color: var(--sweep); }

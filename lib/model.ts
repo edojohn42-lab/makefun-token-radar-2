@@ -17,6 +17,7 @@
 // board states a range the snapshot's own dispersion supports, not a point dressed up as certainty.
 
 import { farmPlan, renderFarmStep, type FarmStep } from './farm.ts';
+import { launchOdds, type OddsValidation } from './odds.ts';
 
 /** One protocol record, exactly as the sealed snapshot carries it. */
 export interface ProtocolRecord {
@@ -61,7 +62,7 @@ export const MODEL = {
 } as const;
 
 /** The model's version label, carried into the rows and the dashboard's data. */
-export const MODEL_VERSION = 'calibrated-1';
+export const MODEL_VERSION = 'calibrated-2-odds';
 
 /** Why a snapshot cannot be scored. */
 export class SnapshotError extends Error {
@@ -344,9 +345,14 @@ export interface BoardRow {
   age_days: number | null;
   watchlist: boolean;
   tier: BoardTier;
+  /** Expected value: value if launched, times the fitted launch odds. The board ranks by this. */
   implied_value_usd: number;
   implied_low_usd: number;
   implied_high_usd: number;
+  /** Value if the token launches, before the odds discount. */
+  value_if_launched_usd: number;
+  /** Fitted launch odds, 0..1, from lib/odds.ts (held-out AUC/Brier ride in the payload). */
+  launch_odds: number;
   /** The applied category multiple, the momentum multiplier and the confidence, mirrored out of the breakdown for direct reads. */
   category_multiple: number;
   momentum_multiplier: number;
@@ -378,6 +384,7 @@ export interface RadarResult {
   live: LiveComparable[];
   set_aside: Record<string, number>;
   pre_token_count: number;
+  odds_validation: OddsValidation;
 }
 
 /**
@@ -407,9 +414,23 @@ export function buildBoard(snapshot: SnapshotData): RadarResult {
     }
     chosen.set(p.slug, { p, tier: p.tvl_usd >= snapshot.floor_usd ? 'above-floor' : 'early' });
   }
+  const odds = launchOdds(snapshot);
   const scored = [...chosen.values()].map(({ p, tier }) => {
-    const { implied, low, high, valuation } = valueProtocol(p, snapshot.as_of, calibration);
-    return { p, tier, implied, low, high, valuation };
+    const { implied: ifLaunched, low, high, valuation } = valueProtocol(p, snapshot.as_of, calibration);
+    const launchOddsFor = odds.bySlug.get(p.slug) ?? odds.validation.base_rate;
+    // Rank by expected value: what the launch is worth if it happens, weighted by fitted odds
+    // that it happens. The band scales by the same odds, so the range stays the snapshot's own.
+    const implied = Math.max(1, Math.round(ifLaunched * launchOddsFor));
+    return {
+      p,
+      tier,
+      implied,
+      low: Math.min(implied, Math.max(1, Math.round(low * launchOddsFor))),
+      high: Math.max(implied, Math.round(high * launchOddsFor)),
+      ifLaunched,
+      launchOddsFor,
+      valuation,
+    };
   });
   scored.sort((a, b) => b.implied - a.implied || b.p.tvl_usd - a.p.tvl_usd || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
   const board = scored.map((s, i) => {
@@ -429,6 +450,8 @@ export function buildBoard(snapshot: SnapshotData): RadarResult {
       implied_value_usd: s.implied,
       implied_low_usd: s.low,
       implied_high_usd: s.high,
+      value_if_launched_usd: s.ifLaunched,
+      launch_odds: s.launchOddsFor,
       category_multiple: s.valuation.applied_multiple,
       momentum_multiplier: s.valuation.momentum_multiplier,
       confidence: s.valuation.confidence,
@@ -451,7 +474,7 @@ export function buildBoard(snapshot: SnapshotData): RadarResult {
       change_7d: p.change_7d,
     }))
     .sort((a, b) => b.mcap_usd - a.mcap_usd || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
-  return { board, calibration, live, set_aside: setAside, pre_token_count: preToken };
+  return { board, calibration, live, set_aside: setAside, pre_token_count: preToken, odds_validation: odds.validation };
 }
 
 /** Why a board is not one the gate will take, or null: the gate's own rows, checked before anything is written. */
@@ -518,6 +541,10 @@ export interface DashboardData {
     live_comparables: number;
     set_aside: Record<string, number>;
   };
+  /** Held-out record of the launch-odds model, printed beside the ranking it produced. */
+  odds_validation: OddsValidation;
+  /** Every snapshot protocol accounted for: ranked + with token + set aside = protocols. */
+  accounting: { ranked: number; with_token: number; set_aside: number; protocols: number };
   rows: BoardRow[];
   live: LiveComparable[];
 }
@@ -572,6 +599,13 @@ export function dashboardData(snapshot: SnapshotData, result: RadarResult): Dash
       watchlist: snapshot.watchlist.length,
       live_comparables: result.live.length,
       set_aside: result.set_aside,
+    },
+    odds_validation: result.odds_validation,
+    accounting: {
+      ranked: result.board.length,
+      with_token: result.odds_validation.with_token,
+      set_aside: Object.values(result.set_aside).reduce((a, b) => a + b, 0),
+      protocols: snapshot.protocols.length,
     },
     rows: result.board,
     live: result.live,
